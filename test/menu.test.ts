@@ -1,11 +1,16 @@
-// deno-lint-ignore-file no-explicit-any
-import { Bot } from "../src/deps.deno.ts";
+import { Bot, type Transformer, type Update } from "../src/deps.deno.ts";
 import { Menu } from "../src/menu.ts";
 
 function assertEquals(actual: unknown, expected: unknown) {
     if (actual !== expected) {
         throw new Error(`Expected ${expected}, got ${actual}`);
     }
+}
+
+interface ReplyMarkupPayload {
+    reply_markup?: {
+        inline_keyboard?: { callback_data?: string }[][];
+    };
 }
 
 function makeBot(onClick: () => void) {
@@ -24,23 +29,30 @@ function makeBot(onClick: () => void) {
             allows_users_to_create_topics: false,
             can_manage_bots: false,
             supports_join_request_queries: false,
-        } as any,
+            supports_guest_queries: false,
+            needs_inline_query_location: false,
+            has_topic_sidebar: false,
+        },
     });
     const menu = new Menu("root").text("A", () => onClick());
     bot.use(menu);
     const apiCalls: string[] = [];
     let callbackData = "";
-    bot.api.config.use((_prev, method, payload: any) => {
+    bot.api.config.use((_prev, method, payload) => {
         apiCalls.push(method);
-        const keyboard = payload?.reply_markup?.inline_keyboard;
-        if (keyboard) callbackData = keyboard[0][0].callback_data;
-        return Promise.resolve({ ok: true, result: true } as any);
+        const keyboard = (payload as ReplyMarkupPayload).reply_markup
+            ?.inline_keyboard;
+        if (keyboard) callbackData = keyboard[0][0].callback_data ?? "";
+        const response = { ok: true as const, result: true };
+        return Promise.resolve(
+            response as unknown as Awaited<ReturnType<Transformer>>,
+        );
     });
     bot.command("start", (ctx) => ctx.reply("menu", { reply_markup: menu }));
     return { bot, menu, apiCalls, callbackData: () => callbackData };
 }
 
-function callbackUpdate(data: string): any {
+function callbackUpdate(data: string): Update {
     return {
         update_id: 1,
         callback_query: {
@@ -51,7 +63,7 @@ function callbackUpdate(data: string): any {
             message: {
                 message_id: 3,
                 date: 0,
-                chat: { id: 4, type: "private" },
+                chat: { id: 4, type: "private", first_name: "user" },
             },
         },
     };
@@ -69,7 +81,7 @@ Deno.test("ignores callback data with a malformed button position", async () => 
 Deno.test("still handles a rendered button", async () => {
     let clicks = 0;
     const { bot, callbackData } = makeBot(() => clicks++);
-    await bot.handleUpdate({
+    const startUpdate: Update = {
         update_id: 1,
         message: {
             message_id: 1,
@@ -77,9 +89,10 @@ Deno.test("still handles a rendered button", async () => {
             text: "/start",
             entities: [{ type: "bot_command", offset: 0, length: 6 }],
             from: { id: 2, is_bot: false, first_name: "user" },
-            chat: { id: 4, type: "private" },
+            chat: { id: 4, type: "private", first_name: "user" },
         },
-    } as any);
+    };
+    await bot.handleUpdate(startUpdate);
     const data = callbackData();
     if (!data) throw new Error("Menu was not rendered");
     await bot.handleUpdate(callbackUpdate(data));
