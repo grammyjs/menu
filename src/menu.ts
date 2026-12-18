@@ -1046,6 +1046,10 @@ export class Menu<C extends Context = Context> extends MenuRange<C>
             // Skip handling if this is not a known format
             if (!rowStr || !colStr) return [];
             if (type !== "h" && type !== "f") return [];
+            // Button positions are rendered as hexadecimal numbers, so
+            // anything else cannot come from a rendered menu
+            if (!/^[0-9a-f]+$/i.test(rowStr)) return [];
+            if (!/^[0-9a-f]+$/i.test(colStr)) return [];
             // Get matched menu from index
             const menu = this.index.get(id);
             if (menu === undefined) return [];
